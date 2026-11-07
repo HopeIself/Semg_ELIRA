@@ -45,7 +45,7 @@ def get_available_models() -> Dict[str, Dict[str, Any]]:
 
 def select_ai_model_api(model_id: str, api_key: str = None):
     """
-    选择AI模型并创建会话
+    选择AI模型并且创建会话
 
     Args:
         model_id: 模型ID
