@@ -25,16 +25,11 @@
 </template>
 
 <script>
+import { authHeaders, mountChat, secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
   name: 'HomePage',
-  data() {
-    return {
-      cozeApiBase: 'https://api.coze.cn',
-      oauthToken: ''
-    };
-  },
   methods: {
     goTo(path) {
       console.log(`导航到路径: ${path}`);
@@ -44,84 +39,20 @@ export default {
       console.log('用户点击退出登录');
       this.$router.push({ path: "/" });
     },
-    async getAccessToken() {
-      console.log('开始获取Access Token');
-      const userId = localStorage.getItem('id');
-      console.log(`当前用户ID: ${userId || '未获取到'}`);
-      
-      if (!userId || userId === 'null') {
-        const warnMsg = '未获取到用户ID，无法初始化会话';
-        console.warn(warnMsg);
-        return;
-      }
-      
-      try {
-        console.log('发送Access Token请求到后端');
-        const response = await axios.post('http://115.190.118.22:5000/api/get_access_token', {
-          id: userId
-        });
-        console.log(`Access Token请求返回状态: ${response.status}`);
-        
-        if (response.data.access_token) {
-          this.oauthToken = response.data.access_token;
-          console.log('Access Token 获取成功');
-          await this.initAISession(userId);
-          this.mountCozeWebChat();
-        } else {
-          console.warn('无法获取 Access Token，响应中无token字段');
-        }
-      } catch (error) {
-        console.error(`获取 Access Token 失败：${error.message}`, error);
-      }
-    },
     async initAISession(userId) {
       console.log('开始初始化AI会话');
       try {
-        const res = await axios.post('http://115.190.118.22:5000/api/init-ai-session', { id: userId });
+        const res = await axios.post(secureApi("/api/init-ai-session"), { id: userId }, {headers:authHeaders()});
         console.log(`AI会话初始化成功，返回状态: ${res.status}`);
       } catch (err) {
-        console.error(`AI会话初始化失败：${err.message}`, err);
+        console.warn('AI 会话暂不可用');
       }
     },
-    mountCozeWebChat() {
-      if (!this.oauthToken) {
-        console.warn('无法获取 Coze 数据，因为 Access Token 不可用');
-        return;
-      }
-      
-      console.log('开始加载Coze Web SDK');
-      const script = document.createElement('script');
-      script.src = "https://lf-cdn.coze.cn/obj/unpkg/flow-platform/chat-app-sdk/1.2.0-beta.10/libs/cn/index.js";
-      script.onload = () => {
-        console.log('Coze Web SDK 加载成功');
-        try {
-          new CozeWebSDK.WebChatClient({
-            config: { bot_id: '7526864409868976143' },
-            componentProps: { title: 'Coze' },
-            auth: {
-              type: 'token',
-              token: this.oauthToken,
-              onRefreshToken: () => this.oauthToken
-            }
-          });
-          console.log('Coze WebChatClient 初始化成功');
-        } catch (error) {
-          console.error(`Coze客户端初始化失败：${error.message}`, error);
-        }
-      };
-      script.onerror = (error) => {
-        console.error(`Coze SDK 加载失败：${error.message}`, error);
-      };
-      document.body.appendChild(script);
-    }
   },
   mounted() {
-    console.log('主页组件挂载完成，开始初始化');
-    const userId = localStorage.getItem('id');
-    if (userId) {
-      this.initAISession(userId);
-      this.getAccessToken();
-    }
+    const userId=localStorage.getItem("id");
+    if(userId)this.initAISession(userId);
+    mountChat("7526864409868976143");
   }
 };
 </script>

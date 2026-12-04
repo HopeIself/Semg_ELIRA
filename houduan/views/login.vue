@@ -46,15 +46,15 @@
 </template>
 
 <script>
+import { clearLogin, saveLogin, secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
+  mounted() { clearLogin(); },
   data() {
     return {
       email: '',
       password: '',
-      token: '',
-      tokenId: '',
       id: null,
       role: '', // ✅ 选择身份
     };
@@ -67,7 +67,7 @@ export default {
   }
 
   try {
-    const response = await axios.post('http://115.190.118.22:5000/api/user/login', {
+    const response = await axios.post(secureApi("/api/user/login", "http://115.190.118.22:5000"), {
       email: this.email,
       password: this.password,
       role: this.role
@@ -75,9 +75,7 @@ export default {
 
     if (response.data.code === 1) {
       const id = response.data.data.id;
-      this.token = response.data.data.token;
-
-      localStorage.setItem('token', this.token);
+      saveLogin(response.data.data.token);
       localStorage.setItem('id', id);
       this.id = id;
       localStorage.setItem('role', this.role);
@@ -96,11 +94,7 @@ export default {
 
       this.$router.push({
         path: targetPath,
-        query: {
-          id: this.id,
-          token: this.token,
-          tokenId: this.tokenId
-        }
+        query: { id: this.id }
       });
 
     } else {
@@ -126,8 +120,8 @@ export default {
         alert('登录失败：' + errorMsg);
       }
     } else {
-      alert('登录请求失败，请稍后重试');
-      console.error(error);
+      alert(error.message?.includes('HTTPS') ? error.message : '请检查 HTTPS 后端地址或网络连接，再重试。');
+
     }
   }
 }

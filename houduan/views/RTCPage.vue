@@ -23,6 +23,7 @@
 </template>
 
 <script>
+import { authHeaders, secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
@@ -49,7 +50,7 @@ export default {
       },
       tokenRefreshCount: 0,
       maxRefreshAttempts: 3,
-      tokenStorageElement: null,
+
 
       // 防循环标志
       isRefreshingToken: false,
@@ -222,7 +223,7 @@ export default {
         }
         if (!this.tokenValidationRules.allowedChars.test(cleanedToken)) {
           const invalidChars = cleanedToken.split('').filter(c => !this.tokenValidationRules.allowedChars.test(c));
-          result.message = `Token包含不允许字符（示例）: ${Array.from(new Set(invalidChars)).slice(0, 10).join(',')}`;
+          result.message = 'Token格式无效';
           return result;
         }
         result.valid = true;
@@ -235,40 +236,9 @@ export default {
       }
     },
 
-    resetTokenStorage() {
-      if (this.tokenStorageElement) {
-        try { document.body.removeChild(this.tokenStorageElement); } catch (e) { }
-      }
-      this.tokenStorageElement = document.createElement('div');
-      this.tokenStorageElement.style.display = 'none';
-      document.body.appendChild(this.tokenStorageElement);
-      this.addDebugLog('已重置Token存储元素');
-    },
-
-    storeTokenInDom(token) {
-      if (!this.tokenStorageElement) {
-        this.resetTokenStorage();
-      }
-      let cleaned = String(token || '')
-        .replace(/[\u200B-\u200D\uFEFF]/g, '')
-        .replace(/^\uFEFF/, '')
-        .replace(/[\x00-\x1F\x7F]/g, '')
-        .trim();
-      cleaned = String(cleaned).valueOf();
-      this.tokenStorageElement.textContent = cleaned;
-      this._rawRtcToken = cleaned;
-      this.addDebugLog(`Token已存储到DOM（掩码）: 长度=${cleaned.length}`);
-    },
-
-    getPureToken() {
-      if (!this.tokenStorageElement) {
-        this.resetTokenStorage();
-      }
-      let token = this.tokenStorageElement.textContent || '';
-      token = String(token).valueOf();
-      this.addDebugLog(`从DOM存获取Token: 长度=${token.length}`);
-      return token;
-    },
+    resetTokenStorage() { this._rawRtcToken = ''; },
+    storeToken(token) { this._rawRtcToken = String(token || '').trim(); },
+    getPureToken() { return String(this._rawRtcToken || ''); },
 
     async refreshAndValidateToken() {
       if (this.isRefreshingToken) {
@@ -288,7 +258,7 @@ export default {
       this.statusMessage = `正在重新获取RTC认证信息（${this.tokenRefreshCount}/${this.maxRefreshAttempts}）...`;
 
       try {
-        this.storeTokenInDom('');
+        this.storeToken('');
         const authSuccess = await this.getRtcAuth();
         if (!authSuccess) {
           this.addDebugLog('刷新Token失败：获取认证信息失败');
@@ -395,10 +365,10 @@ export default {
         this.addDebugLog(`准备发送RTC认证请求 - 数据: ${JSON.stringify(requestData)}`);
 
         const response = await axios.post(
-          'http://115.190.118.22:5000/api/get_rtc_auth',
+          secureApi('/api/get_rtc_auth'),
           requestData,
           {
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
             timeout: 10000
           }
         );
@@ -415,12 +385,8 @@ export default {
         const token = response.data.token ? String(response.data.token) : '';
         this._rawRtcToken = token;
         this.rtcAppId = response.data.appId ? String(response.data.appId).trim() : '';
-        const mask = (s) => {
-          if (!s) return '';
-          if (s.length <= 24) return s;
-          return `${s.slice(0, 8)}...${s.slice(-8)}`;
-        };
-        this.addDebugLog(`收到认证信息: appId=${this.rtcAppId}, roomId=${response.data.roomId || ''}, token_len=${token.length}, token_sample=${mask(token)}`);
+
+        this.addDebugLog('RTC 认证响应已收到');
 
         const validation = this.validateRtcToken(this._rawRtcToken);
         this.addDebugLog(`RTC Token初步验证结果: ${validation.message}`);
@@ -493,7 +459,7 @@ export default {
 
       let rawCandidate = (this._rawRtcToken && String(this._rawRtcToken).length > 0) ? String(this._rawRtcToken) : this.getPureToken();
       rawCandidate = String(rawCandidate).valueOf();
-      this.addDebugLog(`Token候选原始片段（掩码）: len=${rawCandidate.length}, sample=${rawCandidate.length > 0 ? `${rawCandidate.slice(0, 8)}...${rawCandidate.slice(-8)}` : '空'}`);
+
 
       let initialValidation = this.validateRtcToken(rawCandidate);
       if (!initialValidation.valid) {
@@ -525,12 +491,7 @@ export default {
       let pureToken = initialValidation.cleanedToken || String(initialValidation.cleanedToken || '').valueOf();
       pureToken = String(pureToken).valueOf();
 
-      const mask = (s) => {
-        if (!s) return '';
-        if (s.length <= 24) return s;
-        return `${s.slice(0, 8)}...${s.slice(-8)}`;
-      };
-      this.addDebugLog(`准备传给 joinRoom 的 token 类型: ${typeof pureToken}, 长度: ${pureToken.length}, 掩码: ${mask(pureToken)}`);
+      this.addDebugLog('RTC 令牌已就绪');
 
       try {
         this.statusMessage = '正在启动RTC...';
@@ -883,10 +844,7 @@ export default {
       this.rtcEngine = null;
     }
 
-    if (this.tokenStorageElement) {
-      try { document.body.removeChild(this.tokenStorageElement); } catch (e) { }
-      this.tokenStorageElement = null;
-    }
+    this.resetTokenStorage();
 
     if (this.remoteStream) {
       try {

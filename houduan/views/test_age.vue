@@ -54,9 +54,9 @@
         </div>
       </form>
 
-      <div v-if="apiKey" class="api-result">
-        <h3>所选 AI 的 API Key：</h3>
-        <p>{{ apiKey }}</p>
+      <div v-if="modelName" class="api-result">
+        <h3>所选 AI 模型</h3>
+        <p>{{ modelName }}</p>
       </div>
 
       <div v-if="errorMessage" class="error-msg">
@@ -67,6 +67,7 @@
 </template>
 
 <script>
+import { authHeaders, secureApi } from './session.mjs';
 import axios from "axios";
 
 export default {
@@ -82,7 +83,7 @@ export default {
         ai_name: "",
       },
       painParts: ["手掌", "手腕", "手臂"],
-      apiKey: null,
+      modelName: null,
       errorMessage: null,
     };
   },
@@ -113,7 +114,7 @@ export default {
   methods: {
     async submitForm() {
       this.errorMessage = null;
-      this.apiKey = null;
+      this.modelName = null;
 
       // 构造提交对象，确保ache是字符串
       const payload = {
@@ -126,8 +127,8 @@ export default {
       };
 
       try {
-        const response = await axios.post("http://115.190.118.22:5000/api/feature-lookup", payload);
-        this.apiKey = response.data.api_key;
+        const response = await axios.post(secureApi("/api/feature-lookup"), payload, {headers:authHeaders()});
+        this.modelName = response.data.model_name;
 
         // 保存当前表单数据，ache保持数组形式，方便恢复
         localStorage.setItem("userFormData", JSON.stringify(this.user));

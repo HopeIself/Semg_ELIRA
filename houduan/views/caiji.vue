@@ -77,7 +77,7 @@
           </div>
           <div class="info-item" v-if="selectedModel.requiresApiKey">
             <span class="info-label">API 密钥:</span>
-            <span class="info-value">{{ selectedModel.apiKey ? '已配置' : '未配置' }}</span>
+            <span class="info-value"><input type="password" v-model="selectedModel.apiKey" autocomplete="off" aria-label="本次使用的 API 密钥" placeholder="已在服务器配置可留空"></span>
           </div>
         </div>
 
@@ -85,7 +85,7 @@
           <button
             @click="confirmSelection"
             class="btn btn-primary"
-            :disabled="!selectedModel.available || loading.selection || (selectedModel.requiresApiKey && !selectedModel.apiKey)"
+            :disabled="!selectedModel.available || loading.selection"
           >
             <i class="btn-icon" v-if="!loading.selection">✅</i>
             <i class="btn-icon loading-spin" v-else>⏳</i>
@@ -161,6 +161,7 @@
 </template>
 
 <script>
+import { secureApi } from './session.mjs';
 import axios from 'axios'
 
 export default {
@@ -224,7 +225,7 @@ export default {
           available: true,
           description: `${item} 模型`,
           requiresApiKey: item.includes('gpt') || item.includes('claude'),
-          apiKey: this.getStoredApiKey(item)
+          apiKey: ''
         }
       }
       return {
@@ -232,17 +233,7 @@ export default {
         available: item.available !== false,
         description: item.description || `${item.name || item.id} 模型`,
         requiresApiKey: item.requiresApiKey || item.requires_api_key || false,
-        apiKey: this.getStoredApiKey(item.name || item.id)
-      }
-    },
-    getStoredApiKey(modelName) {
-      return localStorage.getItem(`apiKey_${modelName}`) || ''
-    },
-    storeApiKey(modelName, apiKey) {
-      if (apiKey) {
-        localStorage.setItem(`apiKey_${modelName}`, apiKey)
-      } else {
-        localStorage.removeItem(`apiKey_${modelName}`)
+        apiKey: ''
       }
     },
     selectModel(model) {
@@ -251,16 +242,6 @@ export default {
         return
       }
       this.selectedModel = { ...model }
-      if (model.requiresApiKey && !model.apiKey) {
-        this.promptForApiKey()
-      }
-    },
-    promptForApiKey() {
-      const apiKey = prompt(`请输入 ${this.selectedModel.name} 的 API 密钥:`)
-      if (apiKey) {
-        this.selectedModel.apiKey = apiKey
-        this.storeApiKey(this.selectedModel.name, apiKey)
-      }
     },
     async confirmSelection() {
       if (!this.selectedModel) return
@@ -272,7 +253,7 @@ export default {
         if (this.selectedModel.requiresApiKey && this.selectedModel.apiKey) {
           payload.api_key = this.selectedModel.apiKey
         }
-        const response = await axios.post(`${this.baseURL}/api/select-model`, payload, { timeout: 15000 })
+        const response = await axios.post(secureApi('/api/select-model', this.baseURL), payload, { timeout: 15000 })
         if (response.data.success) {
           this.currentModel = this.selectedModel.name
           this.lastSelectionTime = new Date().toLocaleString()
@@ -282,8 +263,8 @@ export default {
           throw new Error(response.data.error || '选择模型失败')
         }
       } catch (error) {
-        console.error('选择模型失败:', error)
-        this.showToast('选择模型失败', 'error')
+        console.warn('模型选择请求失败')
+        this.showToast(error.message?.includes('HTTPS') ? error.message : '模型选择失败，请检查服务端配置', 'error')
       } finally {
         this.loading.selection = false
       }
@@ -337,9 +318,9 @@ export default {
     },
     getMockData() {
       return [
-        { name: 'gpt-3.5-turbo', available: true, description: 'OpenAI GPT-3.5 Turbo 模型', requiresApiKey: true, apiKey: this.getStoredApiKey('gpt-3.5-turbo') },
-        { name: 'gpt-4', available: true, description: 'OpenAI GPT-4 模型', requiresApiKey: true, apiKey: this.getStoredApiKey('gpt-4') },
-        { name: 'claude-3', available: false, description: 'Anthropic Claude 3 模型', requiresApiKey: true, apiKey: this.getStoredApiKey('claude-3') },
+        { name: 'gpt-3.5-turbo', available: true, description: 'OpenAI GPT-3.5 Turbo 模型', requiresApiKey: true, apiKey: '' },
+        { name: 'gpt-4', available: true, description: 'OpenAI GPT-4 模型', requiresApiKey: true, apiKey: '' },
+        { name: 'claude-3', available: false, description: 'Anthropic Claude 3 模型', requiresApiKey: true, apiKey: '' },
         { name: 'local-model', available: true, description: '本地部署模型', requiresApiKey: false, apiKey: '' }
       ]
     }

@@ -1,6 +1,7 @@
 """main.py - 康复训练主控流程"""
 
 import os
+from getpass import getpass
 import json
 import logging
 import time
@@ -17,8 +18,6 @@ from video import play_video  # 假设你有一个video.py文件处理视频播�
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# os.environ["DEEPSEEK_API_KEY"] = "sk-24fa19bacfaa41c1a9c70bbf98b3800f"
-# API_KEY_ENV = "DEEPSEEK_API_KEY"
 NORMALIZATION_FACTOR = 1.0
 
 
@@ -27,19 +26,16 @@ AI_MODELS = {
         "name": "DeepSeek",
         "session_class": DeepSeekSession,
         "env_var": "DEEPSEEK_API_KEY",
-        "default_key": "sk-24fa19bacfaa41c1a9c70bbf98b3800f"  # 如果需要可以设置默认密钥
     },
     "tongyi": {
         "name": "通义千问",
         "session_class": TongyiSession,  # 需要实现这个类
         "env_var": "TONGYI_API_KEY",
-        "default_key": "sk-3b2b5fd8fd2e42fc8d53541b595095b5"
     },
     "doubao": {
         "name": "豆包",
         "session_class": VolcanoSession,  # 需要实现这个类
         "env_var": "DOUBAO_API_KEY",
-        "default_key": "7e4f2567-ca82-442e-b179-1f034177b4dd"
     }
 }
 def text_to_speech(text: str) -> None:
@@ -69,14 +65,11 @@ def get_ai_session(model_id):
     # 尝试从环境变量获取API密钥
     api_key = os.getenv(model_info["env_var"])
     
-    # 如果环境变量没有设置，使用默认密钥或提示用户输入
     if not api_key:
-        if model_info["default_key"]:
-            api_key = model_info["default_key"]
-            print(f"使用默认的{model_info['name']}密钥")
-        else:
-            api_key = input(f"请输入{model_info['name']}的API密钥: ")
-    
+        api_key = getpass(f"请输入{model_info['name']}的API密钥: ").strip()
+    if not api_key:
+        raise ValueError(f"请配置 {model_info['env_var']}")
+
     # 创建会话实例
     session_class = model_info["session_class"]
     return session_class(api_key=api_key)

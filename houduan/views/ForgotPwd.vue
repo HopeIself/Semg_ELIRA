@@ -40,6 +40,7 @@
 </template>
 
 <script>
+import { secureApi } from './session.mjs';
 import axios from 'axios'; // 引入 axios
 
 export default {
@@ -58,7 +59,7 @@ export default {
                 return;
             }
             try {
-                const response = await axios.post('http://localhost:3000/api/send-captcha', {
+                const response = await axios.post(secureApi("/api/send-captcha", "http://localhost:3000"), {
                     email: this.email,
                 });
                 alert(response.data.message); // 显示成功消息
@@ -67,7 +68,7 @@ export default {
                 if (error.response) {
                     alert(error.response.data.message); // 显示错误消息
                 } else {
-                    alert('请求失败，请稍后再试。');
+                    alert(error.message?.includes('HTTPS') ? error.message : '请检查 HTTPS 后端地址或网络连接，再重试。');
                 }
             }
         },
@@ -77,7 +78,7 @@ export default {
                 return;
             }
             try {
-                const response = await axios.post('http://113.54.209.:3000/api/verify-captcha', {
+                const response = await axios.post(secureApi("/api/verify-captcha"), {
                     email: this.email,
                     captcha: this.captcha // 发送验证码进行验证
                 });
@@ -87,7 +88,7 @@ export default {
                 if (error.response) {
                     alert(error.response.data.message); // 显示错误消息
                 } else {
-                    alert('请求失败，请稍后再试。');
+                    alert(error.message?.includes('HTTPS') ? error.message : '请检查 HTTPS 后端地址或网络连接，再重试。');
                 }
             }
         }

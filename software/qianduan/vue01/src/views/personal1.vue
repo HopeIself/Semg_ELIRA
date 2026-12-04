@@ -57,9 +57,9 @@
         </div>
       </form>
 
-      <div v-if="apiKey" class="api-result">
-        <h3>所选 AI 的 API Key：</h3>
-        <p>{{ apiKey }}</p>
+      <div v-if="modelName" class="api-result">
+        <h3>所选 AI 模型</h3>
+        <p>{{ modelName }}</p>
       </div>
 
       <div v-if="errorMessage" class="error-msg">
@@ -70,6 +70,7 @@
 </template>
 
 <script>
+import { authHeaders, mountChat, secureApi } from './session.mjs';
 import axios from "axios";
 
 export default {
@@ -86,7 +87,7 @@ export default {
         submitSuccess: false,
       },
       painParts: ["手掌", "手腕", "手臂"],
-      apiKey: null,
+      modelName: null,
       errorMessage: null,
     };
   },
@@ -114,25 +115,12 @@ export default {
       }
     }
     // 挂载 Coze Web Chat
-    const script = document.createElement('script')
-    script.src = "https://lf-cdn.coze.cn/obj/unpkg/flow-platform/chat-app-sdk/1.2.0-beta.10/libs/cn/index.js"
-    script.onload = () => {
-      new CozeWebSDK.WebChatClient({
-        config: { bot_id: '7526864409868976143' },
-        componentProps: { title: 'Coze' },
-        auth: {
-          type: 'token',
-          token: 'pat_pOwdWuNOdyj47fbSnmTR0EKWlezCrzQebx0VjeYJuNmZNAlF48EKBQZEDRK6W3ys',
-          onRefreshToken: () => 'pat_pOwdWuNOdyj47fbSnmTR0EKWlezCrzQebx0VjeYJuNmZNAlF48EKBQZEDRK6W3ys'
-        }
-      })
-    }
-    document.body.appendChild(script)
+    mountChat('7526864409868976143');
   },
   methods: {
     async submitForm() {
   this.errorMessage = null;
-  this.apiKey = null;
+  this.modelName = null;
   this.submitSuccess = false; // 提交前重置
 
   const payload = {
@@ -145,8 +133,8 @@ export default {
   };
 
   try {
-    const response = await axios.post("http://115.190.134.66:5000/api/feature-lookup", payload);
-    this.apiKey = response.data.api_key;
+    const response = await axios.post(secureApi("/api/feature-lookup"), payload, {headers:authHeaders()});
+    this.modelName = response.data.model_name;
 
     // 成功反馈
     this.submitSuccess = true;

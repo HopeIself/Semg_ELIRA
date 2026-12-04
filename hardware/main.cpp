@@ -6,10 +6,6 @@
 #include <WiFiManager.h>  // 引入 Wi-Fi Manager 库
 
 // // 设置 Wi-Fi 网络
-// const char* ssid = "Magic5_Pro";  // 替换为你的 Wi-Fi 名称
-// const char* password = "20050825";  // 替换为你的 Wi-Fi 密码
-// const char* ssid = "iPhone Des";  // 设置Wi-Fi名称为 "iPhone Des"
-// const char* password = "yanghe20050825";  // 设置Wi-Fi密码为 "yanghe20050825"
 
 // 设置目标 IP 地址和端口（更改为 UDP 的端口）
 const char* serverIP = "115.190.118.22";  // 目标服务器的 IP 地址
@@ -175,10 +171,6 @@ void loop() {
 // #include <Wire.h>  // 引入 I2C 库
 
 // // // 设置 Wi-Fi 网络
-// // const char* ssid = "TP-LINK_B488";  // 替换为你的 Wi-Fi 名称
-// // const char* password = "UXVH5T7E";  // 替换为你的 Wi-Fi 密码
-// const char* ssid = "iPhone Des";  // 设置Wi-Fi名称为 "iPhone Des"
-// const char* password = "yanghe20050825";  // 设置Wi-Fi密码为 "yanghe20050825"
 
 // // 设置目标 IP 地址和端口（更改为 UDP 的端口）
 // const char* serverIP = "115.190.134.66";  // 目标服务器的 IP 地址

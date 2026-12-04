@@ -205,3 +205,16 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Private deployment configuration and runtime records.
+*.pem
+*.p12
+*.pfx
+/houduan/User.xlsx
+/houduan/Doctor.xlsx
+/houduan/user_data.xlsx
+/houduan/user_files/
+/houduan/training_record.json
+/houduan/user/S-EMG-main/training_record.json
+/houduan/user/S-EMG-main/data/
+/houduan/user/S-EMG-main/rehab_report.xlsx

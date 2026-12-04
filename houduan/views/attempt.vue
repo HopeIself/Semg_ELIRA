@@ -39,6 +39,7 @@
 </template>
 
 <script>
+import { mountChat } from './session.mjs';
 export default {
   data() {
     return {
@@ -241,20 +242,7 @@ export default {
   },
   mounted() {
     // 挂载 Coze Web Chat
-    const script = document.createElement('script');
-    script.src = "https://lf-cdn.coze.cn/obj/unpkg/flow-platform/chat-app-sdk/1.2.0-beta.10/libs/cn/index.js";
-    script.onload = () => {
-      new CozeWebSDK.WebChatClient({
-        config: { bot_id: '7526864409868976143' },
-        componentProps: { title: 'Coze' },
-        auth: {
-          type: 'token',
-          token: 'pat_pOwdWuNOdyj47fbSnmTR0EKWlezCrzQebx0VjeYJuNmZNAlF48EKBQZEDRK6W3ys',
-          onRefreshToken: () => 'pat_pOwdWuNOdyj47fbSnmTR0EKWlezCrzQebx0VjeYJuNmZNAlF48EKBQZEDRK6W3ys'
-        }
-      });
-    };
-    document.body.appendChild(script);
+    mountChat('7526864409868976143');
   }
 };
   

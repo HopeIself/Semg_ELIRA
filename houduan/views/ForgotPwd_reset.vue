@@ -26,6 +26,7 @@
 </template>
 
 <script>
+import { secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
@@ -40,7 +41,7 @@ export default {
   },
   mounted() {
     this.userId = Number(localStorage.getItem('userId'));
-    this.token = localStorage.getItem('token');
+    this.token = sessionStorage.getItem('session-jwt');
   },
   methods: {
     async handleRegister() {
@@ -54,26 +55,26 @@ export default {
           newPassword: this.newPassword,
           userId: this.userId
         };
-        console.log('Request Body:', requestBody);
 
+
+        const resetUrl = secureApi("/user/changePassword", "http://192.168.50.153:8080");
+        const sameIssuer = new URL(resetUrl).origin === new URL(secureApi("/api/user/login")).origin;
         const response = await axios.put(
-          'http://192.168.50.153:8080/user/changePassword',
+          resetUrl,
           requestBody,
           {
-            headers: {
-              Token: `${this.token}`
-            }
+            headers: sameIssuer && this.token ? {Token: this.token} : {}
           }
         );
 
         alert(response.data.message);
         this.$router.push('/');
       } catch (error) {
-        console.error('Error:', error);
+
         if (error.response) {
           alert(error.response.data.message);
         } else {
-          alert('请求失败，请稍后再试。');
+          alert(error.message?.includes('HTTPS') ? error.message : '请检查 HTTPS 后端地址或网络连接，再重试。');
         }
       }
     }

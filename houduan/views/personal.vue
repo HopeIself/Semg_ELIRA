@@ -92,6 +92,7 @@
 </template>
 
 <script>
+import { authHeaders, secureApi } from './session.mjs';
 import axios from "axios";
 
 export default {
@@ -200,9 +201,7 @@ export default {
 
       try {
         const resp = await axios.post(
-          "http://115.190.118.22:5000/api/feature-lookup",
-          payload
-        );
+          secureApi("/api/feature-lookup"), payload, {headers:authHeaders()});
 
         if (resp.data.success) {
           this.submitSuccess = true;

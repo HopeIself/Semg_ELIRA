@@ -1,4 +1,6 @@
 # Semg_ELIRA
+
+部署所需的服务端变量、空白用户表和旧档迁移说明见 [部署凭据与私有数据](CREDENTIALS.md)。
 <p align="left"> 
   <a href="./README.md">中文</a> | <a href="./README_en.md">English</a>
 </p>

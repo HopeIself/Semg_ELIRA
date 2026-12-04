@@ -47,6 +47,7 @@
 </template>
 
 <script>
+import { secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
@@ -71,7 +72,7 @@ export default {
       }
 
       try {
-        const response = await axios.post('http://115.190.134.66:5000/api/user/register', {
+        const response = await axios.post(secureApi("/api/user/register", "http://115.190.134.66:5000"), {
           email: this.email,
           password: this.password,
           role: this.role // ✅ 将角色发送给后端
@@ -85,7 +86,7 @@ export default {
         if (error.response) {
           alert(error.response.data.message);
         } else {
-          alert('请求失败，请稍后再试。');
+          alert(error.message?.includes('HTTPS') ? error.message : '请检查 HTTPS 后端地址或网络连接，再重试。');
         }
       }
     }

@@ -23,6 +23,7 @@
 </template>
 
 <script>
+import { authHeaders, mountChat, secureApi } from './session.mjs';
 import axios from 'axios';
 
 export default {
@@ -42,32 +43,19 @@ export default {
       }
 
       try {
-        const res = await axios.post('http://115.190.134.66:5000/api/init-ai-session', {
+        const res = await axios.post(secureApi("/api/init-ai-session"), {
           id: userId
-        });
-        console.log('AI会话初始化成功：', res.data);
+        }, {headers:authHeaders()});
+        console.log('AI 会话初始化成功', res.status);
       } catch (err) {
-        console.error('AI会话初始化失败：', err);
+        console.warn('AI 会话暂不可用');
       }
     }
   },
   mounted() {
     this.initAISession();
     // 挂载 Coze Web Chat
-    const script = document.createElement('script')
-    script.src = "https://lf-cdn.coze.cn/obj/unpkg/flow-platform/chat-app-sdk/1.2.0-beta.10/libs/cn/index.js"
-    script.onload = () => {
-      new CozeWebSDK.WebChatClient({
-        config: { bot_id: '7526864409868976143' },
-        componentProps: { title: 'Coze' },
-        auth: {
-          type: 'token',
-          token: 'pat_UTnqligakKWIe8ar0NBnLqpNxyxpXURu5sE36366AD0UwjJBFgUzFcQM99WFG0d7',
-          onRefreshToken: () => 'pat_UTnqligakKWIe8ar0NBnLqpNxyxpXURu5sE36366AD0UwjJBFgUzFcQM99WFG0d7'
-        }
-      })
-    }
-    document.body.appendChild(script)
+    mountChat('7526864409868976143');
   }
 };
 </script>

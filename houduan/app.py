@@ -12,6 +12,8 @@ import openpyxl
 import uuid
 import socket
 import pandas as pd
+from werkzeug.security import generate_password_hash, check_password_hash
+from hmac import compare_digest
 from werkzeug.utils import secure_filename
 import threading
 import matplotlib
@@ -24,9 +26,6 @@ import queue  # 新增
 from utils.global_queue import UDP_DATA_QUEUE  # 修改：从全局队列模块导入
 from utils.config import ACTION_MAP  # 保持原有导
 from services.ai_service import AI_MODELS
-from models.deepseek_model import DeepSeekSession
-from models.tongyi_model import TongyiSession
-from models.volcano_model import VolcanoSession
 from openpyxl import Workbook
 import datetime
 import glob
@@ -36,21 +35,18 @@ from report import generate_all_from_excel
 import AccessToken
 from AccessToken import AccessToken as RTCAccessToken
 
-# 火山引擎配置 - 替换为你的实际信息
-RTC_APP_ID = "688c128b3f54ba01771e6b2f"  # 从火山引擎控制台获取的AppID
-# 火山引擎配置 - 替换为你的实际信息
-RTC_APP_KEY = "952e01e83cce40dc8351aedd38fdd106"       # 从火山引擎控制台获取的AppKey
-# ==== 配置区域 ====
-client_id = "1136790881240"
-public_key_id = "2bZn7ZDMslOIRwomJbQOkLMytzOBQ5V-pefCFWDCF-8"
-api_base = COZE_CN_BASE_URL  # or "https://api.coze.com"
-private_key_path = "private_key.pem"
+RTC_APP_ID = os.environ.get("RTC_APP_ID", "")
+RTC_APP_KEY = os.environ.get("RTC_APP_KEY", "")
+client_id = os.environ.get("COZE_CLIENT_ID", "")
+public_key_id = os.environ.get("COZE_PUBLIC_KEY_ID", "")
+private_key_path = os.environ.get("COZE_PRIVATE_KEY_PATH", "")
+api_base = COZE_CN_BASE_URL
 token_url = "https://api.coze.cn/api/permission/oauth2/token"
 
 
 global CURRENT_AI_SESSION  # Make sure this is accessible globally
 # 顶部初始化（放在 app.py 顶部或合适位置）
-CURRENT_AI_SESSION: dict[int, tuple[object, str]] = {}
+CURRENT_AI_SESSION = None
 
 CURRENT_DIR = os.path.abspath(os.path.dirname(__file__))
 logger = logging.getLogger(__name__)
@@ -70,7 +66,7 @@ STD_DIR = 'user_files'  # 存储用户文件的根目录
 # 初始化 Flask 应用
 app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})  # 启用 CORS
-app.secret_key = os.urandom(24)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or os.urandom(32)
 app.config['UPLOAD_FOLDER'] = 'uploads'
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 jwt = JWTManager(app)
@@ -125,8 +121,13 @@ def calculate_emg_features(gesture_data):
 def create_excel_file():
     if not os.path.exists(excel_file):
         # 如果文件不存在，创建文件并添加列标题
-        df = pd.DataFrame(columns=["id", "email", "password"])
+        df = pd.DataFrame(columns=["id", "email", "password", "role"])
         df.to_excel(excel_file, index=False)
+    doctor_file = os.path.join(os.path.dirname(excel_file), 'Doctor.xlsx')
+    if not os.path.exists(doctor_file):
+        pd.DataFrame(columns=[
+            "id", "name", "major", "school", "hospital", "description", "detailedDescription"
+        ]).to_excel(doctor_file, index=False)
         
 
 current_sse_generator = None
@@ -617,12 +618,6 @@ def register_user():
     except FileNotFoundError:
         return jsonify({"message": "文件未找到，请检查路径设置"}), 500
 
-    # 查找是否已有该邮箱，且该邮箱的密码和角色都匹配
-    existing_user = df[(df['email'] == email) & (df['password'] == password) & (df['role'] == role)]
-    
-    if not existing_user.empty:
-        return jsonify({"message": "该邮箱、密码和角色已被注册"}), 400
-
     # 查找是否有重复的邮箱
     existing_email = df[df['email'] == email]
     if not existing_email.empty:
@@ -632,7 +627,7 @@ def register_user():
     user_id = str(uuid.uuid4())  # 这里使用 UUID 生成唯一的用户 ID
 
     # 将用户信息写入 Excel 文件
-    new_user = pd.DataFrame({"id": [user_id], "email": [email], "password": [password], "role": [role]})
+    new_user = pd.DataFrame({"id": [user_id], "email": [email], "password": [generate_password_hash(password)], "role": [role]})
     df = pd.concat([df, new_user], ignore_index=True)
     df.to_excel(excel_file, index=False)
 
@@ -656,7 +651,7 @@ def login():
     role = request.json.get('role', None)
 
     # 调试日志：打印接收到的 email 和 password
-    print(f"Received email: {email}, password: {password}, role: {role}")
+
 
     if not email or not password or not role:
         return jsonify({"error": "邮箱、密码和角色不能为空"}), 400
@@ -671,27 +666,30 @@ def login():
     user_row = df[df['email'] == email]
     
     if user_row.empty:
-        print(f"Invalid credentials for email: {email}")  # 打印无效的凭据
         return jsonify({"error": "无效的邮箱或密码"}), 401
     
     # 获取用户信息
     user = user_row.iloc[0]  # 获取该用户的第一行数据
 
-    # 验证密码
-    if user['password'] != password:
-        print(f"Invalid credentials for email: {email}")  # 打印无效的凭据
+    stored = str(user["password"])
+    hashed = stored.startswith(("scrypt:", "pbkdf2:"))
+    valid = check_password_hash(stored, password) if hashed else compare_digest(stored.encode(), password.encode())
+    if not valid:
         return jsonify({"error": "无效的邮箱或密码"}), 401
 
     # 验证角色
     if user['role'] != role:
-        print(f"Role mismatch for email: {email}, expected: {user['role']}, received: {role}")  # 打印角色不匹配
         return jsonify({"error": "角色不匹配"}), 403
 
-    # 在成功登录时，返回包括 id 和 token 的数据
+    if not hashed:
+        df.loc[user.name, "password"] = generate_password_hash(password)
+        df.to_excel(excel_file, index=False)
+    # 签发本应用会话，供需要登录的接口校验身份。
     return jsonify({
         "code": 1,
         "data": {
-            "id": user['id'],  # 假设用户 ID 是 user['id']
+            "id": user['id'],
+            "token": create_access_token(identity=str(user['id'])),
         }
     }), 200
 
@@ -1482,7 +1480,7 @@ def feature_lookup():
                 "userId", "name", "age", "gender", "ache",
                 "1_RMS_std", "1_MNF_std", "1_MF_std",
                 "2_RMS_std", "2_MNF_std", "2_MF_std",
-                "AI_name", "api_key", "doctor", "device_id"  # ✅ 加上这个”  # 添加 doctor 列
+                "AI_name", "doctor", "device_id"  # ✅ 加上这个”  # 添加 doctor 列
             ])
             df_init.to_excel(user_data_path, index=False)
 
@@ -1540,39 +1538,13 @@ def feature_lookup():
             '2_RMS_std','2_MNF_std','2_MF_std'
         ]] = [row['2_RMS_mean'], row['2_MNF_mean'], row['2_MF_mean']]
 
-        # —— 选择 AI 并生成 API Key —— #
-        AI_MODELS = {
-            "DeepSeek": {
-                "name": "DeepSeek",
-                "session_class": DeepSeekSession,
-                "default_key": "sk-24fa19bacfaa41c1a9c70bbf98b3800f"
-            },
-            "通义千问": {
-                "name": "通义千问",
-                "session_class": TongyiSession,
-                "default_key": "sk-3b2b5fd8fd2e42fc8d53541b595095b5"
-            },
-            "豆包": {
-                "name": "豆包",
-                "session_class": VolcanoSession,
-                "default_key": "c6a25fc5-a553-4eb4-9d3d-82e362b0c6ce"
-            }
-        }
-
-        ai_model = AI_MODELS.get(ai_name)
-        if ai_model is None:
+        if ai_name not in AI_MODELS:
             return jsonify({"error": "未知的 AI 名称"}), 404
-
-        api_key = ai_model["default_key"]
         global CURRENT_AI_SESSION
-        CURRENT_AI_SESSION = ai_model["session_class"](api_key)
-
-        if 'api_key' not in df.columns:
-            df['api_key'] = None
-        df.loc[df['userId'] == user_id, 'api_key'] = api_key
-
-        # 保存 User.xlsx
-        df.to_excel(user_data_path, index=False)
+        CURRENT_AI_SESSION = select_ai_model_api(ai_name)
+        df.loc[df['userId'] == user_id, 'AI_name'] = ai_name
+        # 已轮换的旧凭据不会进入下一次保存的工作簿。
+        df.drop(columns=["api_key"], errors="ignore", inplace=True)
 
         # —— 更新 doctor 列 —— #
         # 获取医生的名字
@@ -1589,7 +1561,8 @@ def feature_lookup():
                 doctor_names.append(doctor_name)
                 df.loc[df['userId'] == user_id, 'doctor'] = ", ".join(doctor_names)
             else:
-                return jsonify({"message": "该医生已存在", "doctor_name": doctor_name}), 200
+                df.to_excel(user_data_path, index=False)
+                return jsonify({"message": "该医生已存在", "doctor_name": doctor_name, "model_name": ai_name}), 200
 
         # 保存更新后的 User.xlsx
         df.to_excel(user_data_path, index=False)
@@ -1624,7 +1597,8 @@ def feature_lookup():
         return jsonify({
             "success": True,
             "message": "修改成功",
-            "doctor_name": user_doctor  # 返回医生的名字
+            "doctor_name": user_doctor,
+            "model_name": ai_name
         })
 
     except Exception as e:
@@ -1723,109 +1697,23 @@ def find_doctor():
         
 @app.route('/api/init-ai-session', methods=['POST'])
 def init_ai_session():
-    """
-    前端发送 user_id。
-    后端根据 User.xlsx 中的 api_key 初始化对应的 AI 模型并创建 CURRENT_AI_SESSION。
-    若该用户没有 api_key，则默认使用 DeepSeek，并写入文件。
-    返回最终使用的 api_key。
-    """
-    data = request.get_json()
-    user_id = data.get('id')
-    global CURRENT_AI_SESSION  # Make sure this is accessible globally
-
-    if not user_id:
+    user_id = (request.get_json(silent=True) or {}).get("id")
+    if user_id is None or not str(user_id).strip():
         return jsonify({"error": "缺少用户 ID"}), 400
-
-    user_data_path = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'User.xlsx')
-
-    AI_MODELS = {
-        "DeepSeek": {
-            "name": "DeepSeek",
-            "session_class": DeepSeekSession,
-            "default_key": "sk-24fa19bacfaa41c1a9c70bbf98b3800f"
-        },
-        "通义千问": {
-            "name": "通义千问",
-            "session_class": TongyiSession,
-            "default_key": "sk-3b2b5fd8fd2e42fc8d53541b595095b5"
-        },
-        "豆包": {
-            "name": "豆包",
-            "session_class": VolcanoSession,
-            "default_key": "c6a25fc5-a553-4eb4-9d3d-82e362b0c6ce"
-        }
-    }
-
+    global CURRENT_AI_SESSION
     try:
-        if not os.path.exists(user_data_path):
-            return jsonify({"error": "用户数据文件不存在"}), 500
+        CURRENT_AI_SESSION, model_name = get_ai_session(user_id)
+        return jsonify({"model_name": model_name})
+    except LookupError:
+        return jsonify({"error": "用户不存在"}), 404
+    except (OSError, ValueError):
+        return jsonify({"error": "请确认用户档案和服务端模型配置"}), 503
 
-        df = pd.read_excel(user_data_path, engine='openpyxl')
 
-        if user_id not in df['userId'].values:
-            return jsonify({"error": "用户不存在"}), 404
-
-        # 获取该用户的 api_key
-        api_key = df.loc[df['userId'] == user_id, 'api_key'].values[0] if 'api_key' in df.columns else None
-
-        # 匹配模型
-        model_found = False
-        session_class = None
-
-        if api_key and isinstance(api_key, str) and api_key.strip() != "":
-            for model in AI_MODELS.values():
-                if api_key == model["default_key"]:
-                    session_class = model["session_class"]
-                    logger.info(f"[SSE] 选择的AI模型: {model['name']}, 使用API密钥: {api_key.strip()}")
-                    model_found = True
-                    break
-
-        # 如果未找到模型或 api_key 为空，则默认使用 DeepSeek
-        if not model_found:
-            default_model = AI_MODELS["DeepSeek"]
-            api_key = default_model["default_key"]
-            session_class = default_model["session_class"]
-            df.loc[df['userId'] == user_id, 'api_key'] = api_key  # 写入默认值
-            df.to_excel(user_data_path, index=False)
-
-        # 初始化会话
-        CURRENT_AI_SESSION = session_class(api_key)
-
-        return jsonify({"api_key": api_key})
-
-    except Exception as e:
-        logger.error(f"[ERROR] 初始化 AI 模型失败: {str(e)}")
-        return jsonify({"error": f"初始化 AI 模型失败: {str(e)}"}), 500
-        
-#///////////////////////////////////////////////////////////////////////////////////////////////////////////
-#获取coze资源
-# ==== 读取私钥 ====
-with open(private_key_path, "r") as f:
-    private_key = f.read()
-
-# ==== 存储有效的客户端配置 ====
-valid_clients = [
-    {
-        "client_id": "1136790881240",
-        "client_name": "Client A",
-        "allowed_api": ["/api/init-ai-session", "/api/get_access_token"]
-    }
-]
-
-# 检查客户端ID及权限
-def check_client_id(client_id, requested_api):
-    for client in valid_clients:
-        if client["client_id"] == client_id:
-            if requested_api in client["allowed_api"]:
-                return True
-            else:
-                return False  # 客户端没有权限访问此 API
-    return False  # client_id 无效
-
-# ==== 构造 JWT ====
 def generate_jwt(session_name):
     import jwt
-    logger.info("Starting JWT generation...")
+    with open(private_key_path, encoding="utf-8") as key_file:
+        private_key = key_file.read()
     
     # 获取当前时间戳
     issued_at = int(time.time())
@@ -1845,15 +1733,15 @@ def generate_jwt(session_name):
     jwt_headers = {
         "kid": public_key_id  # 确保在这里传递正确的 kid
     }
-    logger.info(f"Verifying JWT with client_id: {client_id}")
-    logger.info(f"JWT Payload: {jwt_payload}")
-    logger.info(f"JWT Headers: {jwt_headers}")
+
+
+
 
     try:
         # 使用 flask_jwt_extended 的 create_access_token 生成 JWT
         token = jwt.encode(jwt_payload, private_key, algorithm="RS256", headers=jwt_headers)
         logger.info("JWT successfully generated")
-        logger.info(f"Generated JWT: {token[:20]}...")  # 输出 token 的一部分，以便验证，避免输出完整 token 过长
+
     except Exception as e:
         logger.error(f"Error generating JWT: {str(e)}")
         raise
@@ -1872,54 +1760,47 @@ def request_access_token(jwt_token):
         "duration_seconds": 3600  # Token有效期为1小时
     }
 
-    res = requests.post(token_url, headers=headers, json=data)
+    res = requests.post(token_url, headers=headers, json=data, timeout=15)
 
     # 检查请求是否成功
     if res.status_code != 200:
         logger.info(f"Error: {res.status_code}")
         try:
             error_response = res.json()
-            logger.info(f"Error Message: {error_response.get('error_message', 'No error message')}")
+
             logger.info(f"Error Code: {error_response.get('error_code', 'No error code')}")
         except Exception as e:
             logger.info(f"Failed to parse error response: {str(e)}")
         return None  # Return None if the request fails
     else:
         access_token = res.json().get("access_token")
-        logger.info(f"Access Token: {access_token}")
+
         expires_in = res.json().get("expires_in", "No expiration info")
         logger.info(f"Expires In: {expires_in} seconds")
         return access_token  # Return the access token
 
 
 @app.route('/api/get_access_token', methods=['POST'])
+@jwt_required()
 def get_access_token():
-    # 获取用户传入的ID
-    user_id = request.json.get('id', None)
+    user_id = get_jwt_identity()
+    supplied_id = (request.get_json(silent=True) or {}).get("id")
+    if supplied_id is not None and str(supplied_id) != user_id:
+        return jsonify({"error": "会话身份不匹配"}), 403
+    if not (client_id and public_key_id and private_key_path):
+        return jsonify({"error": "服务端尚未配置扣子 OAuth"}), 503
+    try:
+        access_token = request_access_token(generate_jwt(user_id))
+    except Exception:
+        app.logger.warning("扣子 OAuth 签发或交换失败")
+        return jsonify({"error": "暂时无法取得会话令牌"}), 502
+    if not access_token:
+        return jsonify({"error": "暂时无法取得会话令牌"}), 502
+    response = jsonify({"access_token": access_token})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
-    if not user_id:
-        return jsonify({"error": "User ID is required"}), 400
 
-    # 验证 client_id 和权限
-    if not check_client_id(client_id, "/api/get_access_token"):
-        return jsonify({"error": "invalid client"}), 401
-
-    # 生成JWT
-    jwt_token = generate_jwt(session_name=user_id)
-    
-    logger.info(f"jwt_token:{jwt_token}")
-
-    # 请求Access Token
-    access_token = request_access_token(jwt_token)  # Now capture the access_token returned from request_access_token
-
-    # 返回生成的access_token给前端
-    if access_token:
-        return jsonify({"access_token": access_token}), 200
-    else:
-        return jsonify({"error": "Failed to retrieve access token"}), 500
-        
-
-#///////////////////////////////////////////////////////////////////////
 #RTC tokenId与AppId的获取
 def generate_rtc_token(room_id, user_id, expire_seconds=3600):
     """生成RTC Token，正确引用权限常量"""
@@ -1947,8 +1828,8 @@ def generate_rtc_token(room_id, user_id, expire_seconds=3600):
         # 保证为字符串类型
         if isinstance(generated_token, bytes):
             generated_token = generated_token.decode('utf-8')
-        logger.info(f"Token生成成功 - 长度: {len(generated_token)}, 前缀: {generated_token[:3]}")
-        logger.info(f"Token repr: {repr(generated_token)}")
+
+
         return generated_token
         
     except Exception as e:
@@ -1957,6 +1838,7 @@ def generate_rtc_token(room_id, user_id, expire_seconds=3600):
 
 
 @app.route('/api/get_rtc_auth', methods=['POST'])
+@jwt_required()
 def get_rtc_auth():
     try:
         data = request.get_json()
@@ -1969,6 +1851,10 @@ def get_rtc_auth():
         
         user_id = data['userId']
         room_id = data['roomId']
+        if str(user_id) != get_jwt_identity():
+            return jsonify({"success": False, "message": "会话身份不匹配"}), 403
+        if not (RTC_APP_ID and RTC_APP_KEY):
+            return jsonify({"success": False, "message": "服务端尚未配置 RTC"}), 503
         
         # 验证参数
         if not isinstance(user_id, str) or not user_id.strip():
@@ -1986,7 +1872,7 @@ def get_rtc_auth():
         if isinstance(rtc_token, bytes):
             rtc_token = rtc_token.decode('utf-8')
 
-        return jsonify({
+        response = jsonify({
             'success': True,
             'appId': RTC_APP_ID,
             'token': rtc_token,
@@ -1994,6 +1880,8 @@ def get_rtc_auth():
             'userId': user_id,
             'expiresIn': 3600
         })
+        response.headers["Cache-Control"] = "no-store"
+        return response
         
     except Exception as e:
         logger.error(f"处理RTC认证请求出错: {str(e)}", exc_info=True)
@@ -2175,68 +2063,17 @@ def build_rehab_training(user_dir: str, user_row: pd.Series) -> list[dict[str, a
 
 
 
-def get_ai_session(user_id: int) -> tuple[object, str]:
-    """
-    根据 User.xlsx 的 api_key 匹配 AI 会话；无则 fallback 到 DeepSeek。
-    会话对象存入 CURRENT_AI_SESSION 复用。
-    """
-    global CURRENT_AI_SESSION
-    
-        # 防御：若被意外覆盖为非 dict，则重置
-    if not isinstance(CURRENT_AI_SESSION, dict):
-        logging.warning("CURRENT_AI_SESSION 被覆盖为 %s，已重置为空字典",
-                        type(CURRENT_AI_SESSION))
-        CURRENT_AI_SESSION = {}
-
-    # 可选模型
-    AI_MODELS = {
-        "DeepSeek": {
-            "name": "DeepSeek",
-            "session_class": DeepSeekSession,
-            "default_key": "sk-24fa19bacfaa41c1a9c70bbf98b3800f"
-        },
-        "通义千问": {
-            "name": "通义千问",
-            "session_class": TongyiSession,
-            "default_key": "sk-3b2b5fd8fd2e42fc8d53541b595095b5"
-        },
-        "豆包": {
-            "name": "豆包",
-            "session_class": VolcanoSession,
-            "default_key": "c6a25fc5-a553-4eb4-9d3d-82e362b0c6ce"
-        }
-    }
-
-    # 读取用户
-    df = pd.read_excel(USER_FILE, engine="openpyxl")
-    if user_id not in df["userId"].values:
-        raise ValueError("用户不存在")
-
-    api_key = str(df.loc[df["userId"] == user_id, "api_key"].values[0]) if "api_key" in df.columns else ""
-
-    # 选择模型
-    session_class = None
-    for model in AI_MODELS.values():
-        if api_key and api_key.strip() == model["default_key"]:
-            session_class = model["session_class"]
-            logger.info("[AI] 选择模型: %s (用户自带 key)", model["name"])
-            break
-
-    # fallback
-    if session_class is None:
-        model = AI_MODELS["DeepSeek"]
-        session_class = model["session_class"]
-        api_key = model["default_key"]
-        logger.info("[AI] 使用默认 DeepSeek key")
-        # 回写
-        df.loc[df["userId"] == user_id, "api_key"] = api_key
-        df.to_excel(USER_FILE, index=False, engine="openpyxl")
-
-    # 创建会话并缓存
-    session_obj = session_class(api_key=api_key)
-    CURRENT_AI_SESSION[user_id] = (session_obj, api_key)  # ✅ 只给字典的 key 赋值
-
-    return session_obj, api_key
+def get_ai_session(user_id):
+    """从私人档案取模型偏好，凭据仅从当前服务器环境取用。"""
+    filename = os.path.join(os.path.dirname(os.path.abspath(__file__)), USER_FILE)
+    df = pd.read_excel(filename, engine="openpyxl")
+    rows = df.loc[df["userId"].astype(str) == str(user_id)]
+    if rows.empty:
+        raise LookupError("用户不存在")
+    model_name = rows.iloc[0].get("AI_name")
+    if not isinstance(model_name, str) or model_name not in AI_MODELS:
+        model_name = "DeepSeek"
+    return select_ai_model_api(model_name), model_name
 
 
 def read_past_feature(path: str, index: int) -> dict[str, float]:
@@ -2338,7 +2175,7 @@ def generate_report():
 
     # 4) AI 会话
     try:
-        ds, api_key = get_ai_session(user_id)
+        ds, _model_name = get_ai_session(user_id)
         logger.info("[AI] 会话已准备")
     except Exception as err:
         logger.exception("AI 会话初始化失败")
@@ -2356,7 +2193,6 @@ def generate_report():
         }
     }
     
-    logger.info("payload: %s", json.dumps(payload, indent=4))  # 美化输出
     logger.info("发送给 AI 的 payload 构建完成")
 
     try:
@@ -3013,4 +2849,4 @@ if __name__ == '__main__':
     os.makedirs('templates', exist_ok=True)
     create_excel_file()  # 确保文件存在
 
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=False, host='0.0.0.0', port=5000)
