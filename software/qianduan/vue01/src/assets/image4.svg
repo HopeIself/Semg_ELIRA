@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 192" role="img" aria-label="腕伸展">
+<rect width="320" height="192" rx="20" fill="#eaf6f3"/>
+<g fill="#fff" stroke="#1d5760" stroke-width="3" stroke-linejoin="round"><path d="M137 134v-10q-14-10-18-27l-9-23q-2-10 8-8l13 17V42a6 6 0 0 1 12 0v28-39a6 6 0 0 1 12 0v38-45a6 6 0 0 1 12 0v46-37a6 6 0 0 1 12 0v43-25a6 6 0 0 1 12 0v39q0 19-12 34v10Z"/></g>
+<path d="M213 119Q264 77 222 38l2 17m-2-17 17 1" fill="none" stroke="#078278" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/>
+<text x="160" y="171" fill="#163b49" font-family="sans-serif" font-weight="bold" font-size="19" text-anchor="middle">腕伸展</text></svg>

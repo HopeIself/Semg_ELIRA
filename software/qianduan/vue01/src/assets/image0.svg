@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 192" role="img" aria-label="传感器位置">
+<rect width="320" height="192" rx="20" fill="#eaf6f3"/>
+<g fill="#fff" stroke="#1d5760" stroke-width="3" stroke-linejoin="round"><rect x="130" y="27" width="60" height="110" rx="26"/><rect x="119" y="60" width="82" height="44" rx="8"/><circle cx="160" cy="82" r="12"/></g>
+<path d="M64 82H98m-8-8 8 8-8 8M256 82h-34l8-8m-8 8 8 8" fill="none" stroke="#078278" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/>
+<text x="160" y="171" fill="#163b49" font-family="sans-serif" font-weight="bold" font-size="19" text-anchor="middle">传感器位置</text></svg>
